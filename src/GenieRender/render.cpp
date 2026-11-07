@@ -227,9 +227,13 @@ EXPORT void gr_overlay_destroy(Overlay* o) {
 
 EXPORT HWND gr_overlay_hwnd(Overlay* o) { return o ? o->hwnd : nullptr; }
 
-EXPORT void gr_overlay_show(Overlay* o, int show) {
+// Shows the overlay right below insert_after (a topmost window, so the overlay stays topmost but
+// under it), or at the very top of the topmost band when insert_after is NULL.
+EXPORT void gr_overlay_show(Overlay* o, int show, HWND insert_after) {
     if (!o) return;
-    if (show) SetWindowPos(o->hwnd, HWND_TOPMOST, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE | SWP_SHOWWINDOW);
+    if (show)
+        SetWindowPos(o->hwnd, insert_after ? insert_after : HWND_TOPMOST, 0, 0, 0, 0,
+                     SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE | SWP_SHOWWINDOW);
     else ShowWindow(o->hwnd, SW_HIDE);
 }
 

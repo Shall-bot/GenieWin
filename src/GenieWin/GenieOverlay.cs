@@ -16,7 +16,7 @@ internal static class Gpu
     [DllImport(Dll)] public static extern void gr_shutdown();
     [DllImport(Dll)] public static extern IntPtr gr_overlay_create(int x, int y, int w, int h, out int hr);
     [DllImport(Dll)] public static extern void gr_overlay_destroy(IntPtr o);
-    [DllImport(Dll)] public static extern void gr_overlay_show(IntPtr o, int show);
+    [DllImport(Dll)] public static extern void gr_overlay_show(IntPtr o, int show, IntPtr insertAfter);
     [DllImport(Dll)] public static extern void gr_overlay_begin(IntPtr o);
     [DllImport(Dll)] public static extern int gr_overlay_draw(IntPtr o, IntPtr tex, float[] verts, int count, float opacity);
     [DllImport(Dll)] public static extern int gr_overlay_present(IntPtr o);
@@ -398,7 +398,7 @@ internal sealed class MonitorOverlay
 {
     private IntPtr _overlay;
     private readonly List<GenieJob> _jobs = new();
-    private bool _shown, _needsClear;
+    private bool _shown, _needsClear, _restack;
 
     public RECT Monitor { get; }
     public bool Busy { get { lock (RenderLoop.Lock) return _jobs.Count > 0; } }
@@ -440,7 +440,7 @@ internal sealed class MonitorOverlay
         catch { }
         double mouth = Math.Clamp(targetPx.Width * 0.7, 24 * scale, 72 * scale);
         if (!job.Build(picture, content, tgt, mouth, dir, hold, onFinished)) return null;
-        lock (RenderLoop.Lock) _jobs.Add(job);
+        lock (RenderLoop.Lock) { _jobs.Add(job); _restack = true; } // re-check z-order for every new genie
         RenderLoop.Kick();
         return job;
     }
@@ -490,8 +490,16 @@ internal sealed class MonitorOverlay
             empty = _jobs.Count == 0;
             if (empty) _needsClear = false; // the cleared frame has just been presented
         }
-        if (empty) { if (_shown) { Gpu.gr_overlay_show(_overlay, 0); _shown = false; } }
-        else if (!_shown) { Gpu.gr_overlay_show(_overlay, 1); _shown = true; } // only once a frame exists
+        if (empty) { if (_shown) { Gpu.gr_overlay_show(_overlay, 0, IntPtr.Zero); _shown = false; } }
+        else if (!_shown || _restack)
+        {
+            _restack = false;
+            // only once a frame exists; and under PokéTray's always-on-top windows (see ZOrder)
+            var after = ZOrder.InsertAfter();
+            Gpu.gr_overlay_show(_overlay, 1, after);
+            _shown = true;
+            if (after != IntPtr.Zero) Log.Write($"render: overlay shown under '{TitleOf(after)}'");
+        }
     }
 
     public void AbortAll()

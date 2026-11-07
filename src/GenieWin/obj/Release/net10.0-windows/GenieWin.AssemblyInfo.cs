@@ -14,7 +14,7 @@ using System.Reflection;
 [assembly: System.Reflection.AssemblyConfigurationAttribute("Release")]
 [assembly: System.Reflection.AssemblyDescriptionAttribute("Genie minimize/restore animation for Windows (prototype)")]
 [assembly: System.Reflection.AssemblyFileVersionAttribute("0.1.0.0")]
-[assembly: System.Reflection.AssemblyInformationalVersionAttribute("0.1.0")]
+[assembly: System.Reflection.AssemblyInformationalVersionAttribute("0.1.0+fa935dd6400f74607bb6b87d93eadc6ed6b0b2b3")]
 [assembly: System.Reflection.AssemblyProductAttribute("GenieWin")]
 [assembly: System.Reflection.AssemblyTitleAttribute("GenieWin")]
 [assembly: System.Reflection.AssemblyVersionAttribute("0.1.0.0")]
