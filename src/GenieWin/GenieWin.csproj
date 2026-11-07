@@ -1,0 +1,41 @@
+﻿<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <OutputType>WinExe</OutputType>
+    <TargetFramework>net10.0-windows</TargetFramework>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <UseWPF>true</UseWPF>
+    <UseWindowsForms>true</UseWindowsForms>
+    <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
+    <ApplicationManifest>app.manifest</ApplicationManifest>
+    <AssemblyName>GenieWin</AssemblyName>
+    <RootNamespace>GenieWin</RootNamespace>
+    <Product>GenieWin</Product>
+    <Description>Genie minimize/restore animation for Windows (prototype)</Description>
+    <Version>0.1.0</Version>
+    <!-- WinForms is only used for the tray icon; avoid ambiguous global usings -->
+    <!-- lean runtime: no background-GC heaps, no ICU culture data, return memory to the OS -->
+    <ConcurrentGarbageCollection>false</ConcurrentGarbageCollection>
+    <InvariantGlobalization>true</InvariantGlobalization>
+    <SatelliteResourceLanguages>en</SatelliteResourceLanguages>
+    <NoWarn>$(NoWarn);CA1416;WFO0003</NoWarn>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <!-- native hook; rebuild with src/GenieHook/build.ps1 (Zig) -->
+    <None Include="..\GenieHook\GenieHook.dll" Link="GenieHook.dll" CopyToOutputDirectory="PreserveNewest" />
+    <!-- GPU overlay renderer; rebuild with src/GenieRender/build.ps1 (Zig) -->
+    <None Include="..\GenieRender\GenieRender.dll" Link="GenieRender.dll" CopyToOutputDirectory="PreserveNewest" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <RuntimeHostConfigurationOption Include="System.GC.ConserveMemory" Value="7" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <Using Remove="System.Windows.Forms" />
+    <Using Remove="System.Drawing" />
+  </ItemGroup>
+
+</Project>

@@ -1,0 +1,1 @@
+﻿& D:\Tools\zig\zig.exe c++ -shared -O2 -target x86_64-windows-gnu -fno-exceptions -fno-rtti "$PSScriptRoot\render.cpp" -o "$PSScriptRoot\GenieRender.dll" -ld3d11 -ldxgi -ldcomp -ld3dcompiler_47 -luser32
