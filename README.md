@@ -5,7 +5,49 @@ minimized to its taskbar button, and the reverse when it is restored. It is sepa
 PokéTray on purpose, so you can turn it off on its own. The genie engine is copied from
 PokéTray's drawer (`GenieEngine.cs`).
 
-## Install / update
+## For other Windows 11 PCs: the setup file
+
+```bash
+powershell -ExecutionPolicy Bypass -File D:/Project/GenieWin/build-setup.ps1
+```
+
+This builds two self-contained installers into `dist\`; the .NET runtime is included, so the
+other PC needs nothing else:
+
+| File | For | Size |
+|---|---|---|
+| `GenieWin-Setup-x64.exe` | normal Intel/AMD PCs | ~66 MB |
+| `GenieWin-Setup-arm64.exe` | ARM64 PCs (e.g. Snapdragon laptops) | ~62 MB |
+
+On the other PC, double-click the setup file and click **Install**:
+
+- It installs for that account only, with **no admin rights or UAC prompt**, into
+  `%LOCALAPPDATA%\Programs\GenieWin`. It adds a Start menu entry and *Start with Windows*, plus
+  an entry in **Settings › Apps › Installed apps**, which runs the uninstaller.
+- Running a newer setup over an installed copy shows **Update**: it closes the running GenieWin
+  first.
+- On first start, if Windows' own minimize animation is on, GenieWin offers
+  **Turn it off for me** (only that one effect, only on click). Uninstalling turns it back on.
+- **Uninstall** removes the app, settings, logs, startup entry, Start menu entry and the
+  Settings › Apps entry. A hook DLL that some app still has loaded is removed at the next
+  sign-in (a one-time `RunOnce` cleanup).
+- The native DLLs are embedded in the setup and written next to the installed exe. Rebuild them
+  with `build-native.ps1` (Zig, both architectures).
+
+Tested on this PC: install, update and uninstall from a setup in a temporary folder; the
+installed copy hooked Explorer, Edge and Store Notepad and played the genie with 0–1 late
+frames. **Not tested:** the ARM64 build (no ARM64 PC here) and a PC that has never had .NET.
+
+Things another user may see:
+
+- **SmartScreen ("Windows protected your PC")**, because the setup is not code-signed: click
+  *More info → Run anyway*. Signing needs a code-signing certificate.
+- **Antivirus** tools sometimes flag global window hooks (GenieHook.dll is one, like the
+  reference project's).
+- On **ARM64** PCs, x64 apps running under emulation are not hooked by the ARM64 build. They get
+  the fallback path, which has about one frame of flicker at the start of a minimize.
+
+## Install / update (this PC, from source)
 
 ```bash
 powershell -ExecutionPolicy Bypass -File D:/Project/GenieWin/install.ps1
@@ -164,6 +206,19 @@ How the memory stays low:
   any event arrives. On launch it hasn't painted yet. Only minimize and restore are handled.
 - **Windows' own animation can't be replaced**, only turned off by you (see above). No public
   API lets an app hook into DWM's animations.
+- **Animation polish:** the picture is mip-mapped and sampled anisotropically (no shimmer when
+  the funnel squeezes text), and the mesh edges are anti-aliased in the shader. The genie has
+  no shadow. The renderer can draw one (`gr_overlay_shadow`), but it is switched off in
+  `GenieController.Play`.
+- **See-through windows (Mica/Acrylic, e.g. File Explorer):** `PrintWindow` renders their
+  background as solid, so the genie used to jump from solid to see-through when the real window
+  took over. On minimize, GenieWin now copies an uncovered window straight from the screen
+  (`picture=screen` in the log), so the genie is exactly what was visible. If another window
+  overlaps it (e.g. PokéTray's pet), it falls back to `PrintWindow` and the genie fades in over
+  ~90 ms instead of cutting in.
+- **Hand-over:** at the end of a restore or launch, the last genie frame fades out over ~90 ms
+  with the real window already underneath. The window's own transparency and its Windows
+  shadow then ease in instead of popping.
 - **32-bit apps** aren't hooked (that would need a 32-bit DLL and helper). They use the fallback
   path, where about one frame of flicker remains at the start of minimize.
 - **The hook DLL is loaded into every 64-bit app** while GenieWin runs, like the reference

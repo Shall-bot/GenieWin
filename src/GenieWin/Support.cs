@@ -38,6 +38,8 @@ internal sealed class Settings
 {
     public bool Enabled { get; set; } = true;
     public bool AnimationNoticeShown { get; set; }
+    /// <summary>GenieWin turned off Windows' minimize animation (user clicked); uninstall restores it.</summary>
+    public bool TurnedOffSystemAnimation { get; set; }
 
     private static readonly string File = System.IO.Path.Combine(Paths.Dir, "settings.json");
 
@@ -80,12 +82,13 @@ internal static class AutoStart
         return k?.GetValue(Name) is string;
     }
 
-    public static void Set(bool on)
+    public static void Set(bool on, string? exe = null)
     {
+        string command = exe != null ? $"\"{exe}\"" : Command;
         using var k = Microsoft.Win32.Registry.CurrentUser.CreateSubKey(RunKey);
-        if (on) k.SetValue(Name, Command);
+        if (on) k.SetValue(Name, command);
         else k.DeleteValue(Name, throwOnMissingValue: false);
-        Log.Write($"start with Windows: {(on ? "on → " + Command : "off")}");
+        Log.Write($"start with Windows: {(on ? "on → " + command : "off")}");
     }
 
     /// <summary>Keeps the entry pointing at this exe if GenieWin was moved.</summary>

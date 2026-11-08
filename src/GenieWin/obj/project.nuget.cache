@@ -1,8 +1,14 @@
 {
   "version": 2,
-  "dgSpecHash": "ixkt6d08LPM=",
+  "dgSpecHash": "wd/GUBIiStQ=",
   "success": true,
   "projectFilePath": "D:\\Project\\GenieWin\\src\\GenieWin\\GenieWin.csproj",
-  "expectedPackageFiles": [],
+  "expectedPackageFiles": [
+    "C:\\Users\\Cyborg\\.nuget\\packages\\microsoft.net.illink.tasks\\10.0.14\\microsoft.net.illink.tasks.10.0.14.nupkg.sha512",
+    "C:\\Users\\Cyborg\\.nuget\\packages\\microsoft.netcore.app.runtime.win-arm64\\10.0.14\\microsoft.netcore.app.runtime.win-arm64.10.0.14.nupkg.sha512",
+    "C:\\Users\\Cyborg\\.nuget\\packages\\microsoft.windowsdesktop.app.runtime.win-arm64\\10.0.14\\microsoft.windowsdesktop.app.runtime.win-arm64.10.0.14.nupkg.sha512",
+    "C:\\Users\\Cyborg\\.nuget\\packages\\microsoft.aspnetcore.app.runtime.win-arm64\\10.0.14\\microsoft.aspnetcore.app.runtime.win-arm64.10.0.14.nupkg.sha512",
+    "C:\\Users\\Cyborg\\.nuget\\packages\\microsoft.netcore.app.host.win-arm64\\10.0.14\\microsoft.netcore.app.host.win-arm64.10.0.14.nupkg.sha512"
+  ],
   "logs": []
 }

@@ -1,4 +1,4 @@
-﻿// GenieRender.dll: GPU overlay for GenieWin (Direct3D 11 + DirectComposition).
+// GenieRender.dll: GPU overlay for GenieWin (Direct3D 11 + DirectComposition).
 //
 // Why: a WPF layered window has to hand a full-screen bitmap to Windows on every frame (GPU
 // render + read back, or software render) - slow for big windows and ~100 MB of D3D9 memory.
@@ -29,6 +29,9 @@ static IDXGIDevice* g_dxgi;
 static IDCompositionDevice* g_dcomp;
 static ID3D11VertexShader* g_vs;
 static ID3D11PixelShader* g_ps;
+static ID3D11VertexShader* g_vsShadow;
+static ID3D11PixelShader* g_psShadow;
+static ID3D11Buffer* g_cbShadow;
 static ID3D11InputLayout* g_layout;
 static ID3D11Buffer* g_vb;
 static ID3D11Buffer* g_cb;
@@ -52,13 +55,34 @@ struct Texture {
     ID3D11ShaderResourceView* srv;
 };
 
+// Genie mesh: mip-mapped, anisotropic sampling (no shimmer when the funnel squeezes the picture)
+// and analytic edge anti-aliasing from the distance to the picture's edges in pixels. At rest,
+// edges sit on whole pixels and the factor is exactly 1, so the hand-over to the real window is exact.
+// Shadow: a soft Windows-11-like shadow around a rounded rectangle, outside the rectangle only.
 static const char kShader[] =
     "cbuffer C : register(b0) { float2 viewport; float opacity; float pad; };\n"
+    "cbuffer S : register(b1) { float4 rect; float4 prm; };\n" // rect x,y,w,h; prm radius,sigma,opacity,offsetY
     "Texture2D tex : register(t0); SamplerState smp : register(s0);\n"
     "struct V { float4 pos : SV_POSITION; float2 uv : TEXCOORD0; };\n"
-    "V vs(float2 p : POSITION, float2 uv : TEXCOORD0) {\n"
-    "  V o; o.pos = float4(p.x / viewport.x * 2 - 1, 1 - p.y / viewport.y * 2, 0, 1); o.uv = uv; return o; }\n"
-    "float4 ps(V i) : SV_TARGET { return tex.Sample(smp, i.uv) * opacity; }\n";
+    "float4 toClip(float2 p) { return float4(p.x / viewport.x * 2 - 1, 1 - p.y / viewport.y * 2, 0, 1); }\n"
+    "V vs(float2 p : POSITION, float2 uv : TEXCOORD0) { V o; o.pos = toClip(p); o.uv = uv; return o; }\n"
+    "float4 ps(V i) : SV_TARGET {\n"
+    "  float4 c = tex.Sample(smp, i.uv);\n"
+    "  float2 w = max(fwidth(i.uv), 1e-6);\n"
+    "  float2 d = min(i.uv, 1 - i.uv) / w;\n"
+    "  return c * (saturate(d.x + 0.5) * saturate(d.y + 0.5) * opacity); }\n"
+    "struct SV { float4 pos : SV_POSITION; };\n"
+    "SV vs_shadow(uint id : SV_VertexID) {\n"
+    "  float pad = prm.y * 3.5; float2 off = float2(0, prm.w);\n"
+    "  float2 lo = rect.xy - pad + off, hi = rect.xy + rect.zw + pad + off;\n"
+    "  SV o; o.pos = toClip(float2((id & 1) ? hi.x : lo.x, (id & 2) ? hi.y : lo.y)); return o; }\n"
+    "float4 ps_shadow(SV i) : SV_TARGET {\n"
+    "  float2 c = rect.xy + rect.zw * 0.5 + float2(0, prm.w);\n"
+    "  float2 q = abs(i.pos.xy - c) - (rect.zw * 0.5 - prm.x);\n"
+    "  float d = length(max(q, 0)) + min(max(q.x, q.y), 0) - prm.x;\n"
+    "  if (d < 0) return 0;\n"                       // never under the picture (no dark ghost while it deforms)
+    "  float k = d / prm.y;\n"
+    "  return float4(0, 0, 0, prm.z * exp(-0.5 * k * k)); }\n";
 
 static LRESULT CALLBACK OverlayProc(HWND h, UINT m, WPARAM w, LPARAM l) {
     if (m == WM_NCHITTEST) return HTTRANSPARENT;
@@ -98,6 +122,18 @@ EXPORT HRESULT gr_init() {
         hr = D3DCompile(kShader, sizeof(kShader) - 1, "genie", nullptr, nullptr, "ps", "ps_4_0", 0, 0, &psb, &err);
         REL(err);
         if (FAILED(hr)) { vsb->Release(); goto fail; }
+        {
+            ID3DBlob *svb = nullptr, *spb = nullptr;
+            HRESULT h2 = D3DCompile(kShader, sizeof(kShader) - 1, "genie", nullptr, nullptr, "vs_shadow", "vs_4_0", 0, 0, &svb, &err);
+            REL(err);
+            if (SUCCEEDED(h2)) h2 = D3DCompile(kShader, sizeof(kShader) - 1, "genie", nullptr, nullptr, "ps_shadow", "ps_4_0", 0, 0, &spb, &err);
+            REL(err);
+            if (SUCCEEDED(h2)) h2 = g_dev->CreateVertexShader(svb->GetBufferPointer(), svb->GetBufferSize(), nullptr, &g_vsShadow);
+            if (SUCCEEDED(h2)) h2 = g_dev->CreatePixelShader(spb->GetBufferPointer(), spb->GetBufferSize(), nullptr, &g_psShadow);
+            REL(svb);
+            REL(spb);
+            // a missing shadow is not fatal: the genie still works without it
+        }
         hr = g_dev->CreateVertexShader(vsb->GetBufferPointer(), vsb->GetBufferSize(), nullptr, &g_vs);
         if (SUCCEEDED(hr)) hr = g_dev->CreatePixelShader(psb->GetBufferPointer(), psb->GetBufferSize(), nullptr, &g_ps);
         D3D11_INPUT_ELEMENT_DESC il[] = {
@@ -119,10 +155,13 @@ EXPORT HRESULT gr_init() {
         bd.ByteWidth = 16;
         bd.BindFlags = D3D11_BIND_CONSTANT_BUFFER;
         if (FAILED(hr = g_dev->CreateBuffer(&bd, nullptr, &g_cb))) goto fail;
+        bd.ByteWidth = 32;
+        if (FAILED(hr = g_dev->CreateBuffer(&bd, nullptr, &g_cbShadow))) goto fail;
     }
     {
         D3D11_SAMPLER_DESC sd = {};
-        sd.Filter = D3D11_FILTER_MIN_MAG_MIP_LINEAR;
+        sd.Filter = D3D11_FILTER_ANISOTROPIC;
+        sd.MaxAnisotropy = 16;
         sd.AddressU = sd.AddressV = sd.AddressW = D3D11_TEXTURE_ADDRESS_CLAMP;
         sd.MaxLOD = D3D11_FLOAT32_MAX;
         if (FAILED(hr = g_dev->CreateSamplerState(&sd, &g_sampler))) goto fail;
@@ -158,6 +197,7 @@ fail:
 
 EXPORT void gr_shutdown() {
     REL(g_raster); REL(g_blend); REL(g_sampler); REL(g_cb); REL(g_vb);
+    REL(g_cbShadow); REL(g_psShadow); REL(g_vsShadow);
     REL(g_layout); REL(g_ps); REL(g_vs); REL(g_dcomp); REL(g_factory); REL(g_dxgi);
     if (g_ctx) { g_ctx->ClearState(); g_ctx->Flush(); }
     REL(g_ctx); REL(g_dev);
@@ -247,15 +287,33 @@ EXPORT void gr_overlay_begin(Overlay* o) {
     g_ctx->RSSetState(g_raster);
     float bf[4] = {0, 0, 0, 0};
     g_ctx->OMSetBlendState(g_blend, bf, 0xFFFFFFFF);
-    g_ctx->IASetInputLayout(g_layout);
     g_ctx->IASetPrimitiveTopology(D3D11_PRIMITIVE_TOPOLOGY_TRIANGLESTRIP);
-    UINT stride = 16, offset = 0;
-    g_ctx->IASetVertexBuffers(0, 1, &g_vb, &stride, &offset);
-    g_ctx->VSSetShader(g_vs, nullptr, 0);
-    g_ctx->PSSetShader(g_ps, nullptr, 0);
-    g_ctx->VSSetConstantBuffers(0, 1, &g_cb);
-    g_ctx->PSSetConstantBuffers(0, 1, &g_cb);
+    ID3D11Buffer* cbs[2] = {g_cb, g_cbShadow};
+    g_ctx->VSSetConstantBuffers(0, 2, cbs);
+    g_ctx->PSSetConstantBuffers(0, 2, cbs);
     g_ctx->PSSetSamplers(0, 1, &g_sampler);
+}
+
+// Soft shadow around the rounded rectangle x,y,w,h (overlay px). Draw it before the genie.
+EXPORT HRESULT gr_overlay_shadow(Overlay* o, float x, float y, float w, float h,
+                                 float radius, float sigma, float opacity, float offsetY) {
+    if (!o || !g_vsShadow || !g_psShadow || opacity <= 0.001f) return S_OK;
+    D3D11_MAPPED_SUBRESOURCE m;
+    HRESULT hr = g_ctx->Map(g_cb, 0, D3D11_MAP_WRITE_DISCARD, 0, &m);
+    if (FAILED(hr)) return hr;
+    float c[4] = {(float)o->w, (float)o->h, 1, 0};
+    memcpy(m.pData, c, sizeof(c));
+    g_ctx->Unmap(g_cb, 0);
+    hr = g_ctx->Map(g_cbShadow, 0, D3D11_MAP_WRITE_DISCARD, 0, &m);
+    if (FAILED(hr)) return hr;
+    float sp[8] = {x, y, w, h, radius, sigma, opacity, offsetY};
+    memcpy(m.pData, sp, sizeof(sp));
+    g_ctx->Unmap(g_cbShadow, 0);
+    g_ctx->IASetInputLayout(nullptr);
+    g_ctx->VSSetShader(g_vsShadow, nullptr, 0);
+    g_ctx->PSSetShader(g_psShadow, nullptr, 0);
+    g_ctx->Draw(4, 0);
+    return S_OK;
 }
 
 // Draws one triangle strip: verts = [x, y, u, v] * count, x/y in overlay pixels.
@@ -272,6 +330,11 @@ EXPORT HRESULT gr_overlay_draw(Overlay* o, Texture* t, const float* verts, int c
     if (FAILED(hr)) return hr;
     memcpy(m.pData, verts, (size_t)count * 16);
     g_ctx->Unmap(g_vb, 0);
+    UINT stride = 16, offset = 0;
+    g_ctx->IASetInputLayout(g_layout);
+    g_ctx->IASetVertexBuffers(0, 1, &g_vb, &stride, &offset);
+    g_ctx->VSSetShader(g_vs, nullptr, 0);
+    g_ctx->PSSetShader(g_ps, nullptr, 0);
     g_ctx->PSSetShaderResources(0, 1, &t->srv);
     g_ctx->Draw(count, 0);
     return S_OK;
@@ -281,23 +344,27 @@ EXPORT HRESULT gr_overlay_present(Overlay* o) {
     return o ? o->swap->Present(0, 0) : E_POINTER;
 }
 
-// Uploads premultiplied BGRA pixels (immutable GPU texture).
+// Uploads premultiplied BGRA pixels and builds the mip chain (render thread: uses the context).
 EXPORT Texture* gr_texture_create(const void* pixels, int w, int h, int stride, HRESULT* out_hr) {
     *out_hr = E_FAIL;
     if (!g_dev) return nullptr;
     D3D11_TEXTURE2D_DESC d = {};
     d.Width = w;
     d.Height = h;
-    d.MipLevels = 1;
+    d.MipLevels = 0; // full chain
     d.ArraySize = 1;
     d.Format = DXGI_FORMAT_B8G8R8A8_UNORM;
     d.SampleDesc.Count = 1;
-    d.Usage = D3D11_USAGE_IMMUTABLE;
-    d.BindFlags = D3D11_BIND_SHADER_RESOURCE;
-    D3D11_SUBRESOURCE_DATA init = {pixels, (UINT)stride, 0};
+    d.Usage = D3D11_USAGE_DEFAULT;
+    d.BindFlags = D3D11_BIND_SHADER_RESOURCE | D3D11_BIND_RENDER_TARGET;
+    d.MiscFlags = D3D11_RESOURCE_MISC_GENERATE_MIPS;
     Texture* t = (Texture*)calloc(1, sizeof(Texture));
-    HRESULT hr = g_dev->CreateTexture2D(&d, &init, &t->tex);
+    HRESULT hr = g_dev->CreateTexture2D(&d, nullptr, &t->tex);
     if (SUCCEEDED(hr)) hr = g_dev->CreateShaderResourceView(t->tex, nullptr, &t->srv);
+    if (SUCCEEDED(hr)) {
+        g_ctx->UpdateSubresource(t->tex, 0, nullptr, pixels, (UINT)stride, 0);
+        g_ctx->GenerateMips(t->srv);
+    }
     if (FAILED(hr)) {
         if (t->tex) t->tex->Release();
         free(t);

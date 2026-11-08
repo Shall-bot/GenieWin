@@ -184,6 +184,22 @@ internal static class Native
         return SystemParametersInfo(SPI_GETANIMATION, ai.cbSize, ref ai, 0) && ai.iMinAnimate != 0;
     }
 
+    [StructLayout(LayoutKind.Sequential)]
+    private struct ANIMATIONINFO_SET { public uint cbSize; public int iMinAnimate; }
+    [DllImport("user32.dll", SetLastError = true)]
+    private static extern bool SystemParametersInfo(uint action, uint param, ref ANIMATIONINFO_SET info, uint winIni);
+    private const uint SPI_SETANIMATION = 0x0049;
+
+    /// <summary>
+    /// Turns Windows' own minimize/maximize animation on or off (only this one effect), saved to the
+    /// user profile. Only called after the user asked for it, or by the uninstaller to undo that.
+    /// </summary>
+    public static bool SetSystemMinimizeAnimation(bool on)
+    {
+        var ai = new ANIMATIONINFO_SET { cbSize = (uint)Marshal.SizeOf<ANIMATIONINFO_SET>(), iMinAnimate = on ? 1 : 0 };
+        return SystemParametersInfo(SPI_SETANIMATION, ai.cbSize, ref ai, 0x01 | 0x02 /* SPIF_UPDATEINIFILE | SPIF_SENDCHANGE */);
+    }
+
     /// <summary>"Show animations in Windows" (reduced motion when false).</summary>
     public static bool ClientAreaAnimationOn()
     {

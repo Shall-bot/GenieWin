@@ -20,6 +20,8 @@ internal static class Gpu
     [DllImport(Dll)] public static extern void gr_overlay_begin(IntPtr o);
     [DllImport(Dll)] public static extern int gr_overlay_draw(IntPtr o, IntPtr tex, float[] verts, int count, float opacity);
     [DllImport(Dll)] public static extern int gr_overlay_present(IntPtr o);
+    [DllImport(Dll)] public static extern int gr_overlay_shadow(IntPtr o, float x, float y, float w, float h,
+        float radius, float sigma, float opacity, float offsetY);
     [DllImport(Dll)] public static extern IntPtr gr_texture_create(IntPtr pixels, int w, int h, int stride, out int hr);
     [DllImport(Dll)] public static extern void gr_texture_free(IntPtr t);
     [DllImport(Dll)] public static extern int gr_device_status();
@@ -153,6 +155,8 @@ internal sealed class GenieJob
 {
     public const double MinimizeMs = 520;
     public const double RestoreMs = 560;
+    /// <summary>Soft hand-over between the genie and the real window (it may differ in transparency or shadow).</summary>
+    public const double FadeMs = 90;
     private const double StepPx = 2; // mesh row spacing (physical px)
 
     private enum Phase { Holding, Running, Landing, Landed }
@@ -170,6 +174,12 @@ internal sealed class GenieJob
     private double _left, _top, _w, _h, _regionTop, _regionH, _hidden, _targetDx, _mouthSx;
     private bool _contentAbove;
     private float[] _verts = Array.Empty<float>();
+    private bool _shadow;
+    private double _scale = 1;
+    private bool _fadeIn;
+    private double _fadeStart = -1;
+    private float _opacity = 1;
+    internal float Opacity => _opacity;
 
     // statistics
     public uint EventTick;
@@ -185,8 +195,12 @@ internal sealed class GenieJob
 
     internal GenieJob(MonitorOverlay owner) => _owner = owner;
 
-    internal bool Build(Snapshot picture, Rect content, Point target, double mouth, int dir, bool hold, Action onFinished)
+    internal bool Build(Snapshot picture, Rect content, Point target, double mouth, int dir, bool hold, bool shadow, double scale, bool fadeIn, Action onFinished)
     {
+        _shadow = shadow;
+        _fadeIn = hold && fadeIn;
+        _opacity = _fadeIn ? 0 : 1;
+        _scale = scale;
         _texture = Upload(picture.Image);
         if (_texture == IntPtr.Zero) return false;
         _onFinished = onFinished;
@@ -293,13 +307,43 @@ internal sealed class GenieJob
                 });
             }
         }
-        else if (_phase == Phase.Landing && _extraFrames >= 0 && _extraFrames-- == 0)
+        else if (_phase == Phase.Holding && _fadeIn)
         {
-            _phase = Phase.Landed;
-            Finished = true;
-            return 0;
+            // fade in over the still-visible real window before it is minimized underneath
+            if (_fadeStart < 0) _fadeStart = nowMs;
+            _opacity = (float)GenieEngine.Clamp01((nowMs - _fadeStart) / FadeMs);
+            if (_opacity >= 1) { _fadeIn = false; _fadeStart = -1; }
+        }
+        else if (_phase == Phase.Landing && _extraFrames >= 0)
+        {
+            // The real window is visible underneath now: fade the last frame out so its own
+            // transparency (Mica) and shadow ease in instead of popping.
+            if (_fadeStart < 0) _fadeStart = nowMs;
+            _opacity = (float)(1 - GenieEngine.Clamp01((nowMs - _fadeStart) / FadeMs));
+            if (_opacity <= 0)
+            {
+                _phase = Phase.Landed;
+                Finished = true;
+                return 0;
+            }
         }
         return BuildMesh(_t);
+    }
+
+    /// <summary>
+    /// Soft Windows-11-like shadow around the window's final rectangle. Like PokéTray's tray shadow,
+    /// it fades in over the last stretch of the pose (t 0.72 to 1), so the real window's own
+    /// shadow takes over without a pop on restore, and fades out instead of vanishing on minimize.
+    /// </summary>
+    internal bool ShadowParams(out float x, out float y, out float w, out float h, out float radius,
+                               out float sigma, out float opacity, out float offsetY)
+    {
+        x = (float)_left; y = (float)_top; w = (float)_w; h = (float)_h;
+        radius = (float)(8 * _scale);
+        sigma = (float)(9 * _scale);
+        offsetY = (float)(3 * _scale);
+        opacity = _shadow ? (float)(0.30 * GenieEngine.SmoothStep(GenieEngine.Clamp01((_t - 0.72) / 0.28))) : 0f;
+        return opacity > 0.001f;
     }
 
     /// <summary>Render thread, under the lock.</summary>
@@ -381,7 +425,11 @@ internal sealed class GenieJob
         try
         {
             src.CopyPixels(Int32Rect.Empty, (IntPtr)buf, (int)size, stride);
-            var tex = Gpu.gr_texture_create((IntPtr)buf, w, h, stride, out int hr);
+            var tex = IntPtr.Zero;
+            int hr = 0;
+            IntPtr p = (IntPtr)buf;
+            // the mip chain is built with the device context, which belongs to the render thread
+            RenderLoop.Invoke(() => tex = Gpu.gr_texture_create(p, w, h, stride, out hr));
             if (tex == IntPtr.Zero) Log.Write($"render: texture upload failed 0x{hr:X8}");
             return tex;
         }
@@ -422,7 +470,7 @@ internal sealed class MonitorOverlay
 
     private Point Local(double x, double y) => new(x - Monitor.Left, y - Monitor.Top);
 
-    public GenieJob? Play(Snapshot picture, RECT contentPx, RECT targetPx, int dir, Snapshot? backdrop, uint eventTick, bool hold, Action onFinished)
+    public GenieJob? Play(Snapshot picture, RECT contentPx, RECT targetPx, int dir, Snapshot? backdrop, uint eventTick, bool hold, bool shadow, bool fadeIn, Action onFinished)
     {
         Prepare();
         if (_overlay == IntPtr.Zero) return null;
@@ -439,7 +487,7 @@ internal sealed class MonitorOverlay
         }
         catch { }
         double mouth = Math.Clamp(targetPx.Width * 0.7, 24 * scale, 72 * scale);
-        if (!job.Build(picture, content, tgt, mouth, dir, hold, onFinished)) return null;
+        if (!job.Build(picture, content, tgt, mouth, dir, hold, shadow, scale, fadeIn, onFinished)) return null;
         lock (RenderLoop.Lock) { _jobs.Add(job); _restack = true; } // re-check z-order for every new genie
         RenderLoop.Kick();
         return job;
@@ -477,7 +525,13 @@ internal sealed class MonitorOverlay
                 if (done) { _jobs.Remove(j); if (_jobs.Count == 0) _needsClear = true; }
             }
             if (done) { j.Free(); continue; }
-            if (count >= 3) Gpu.gr_overlay_draw(_overlay, j.Texture, verts, count, 1f);
+            bool hasShadow;
+            float sx, sy, sw, sh, sr, ss, so, soy;
+            lock (RenderLoop.Lock) hasShadow = j.ShadowParams(out sx, out sy, out sw, out sh, out sr, out ss, out so, out soy);
+            if (hasShadow) Gpu.gr_overlay_shadow(_overlay, sx, sy, sw, sh, sr, ss, so, soy);
+            float opacity;
+            lock (RenderLoop.Lock) opacity = j.Opacity;
+            if (count >= 3 && opacity > 0.001f) Gpu.gr_overlay_draw(_overlay, j.Texture, verts, count, opacity);
             drawn.Add(j);
         }
         int hr = Gpu.gr_overlay_present(_overlay);

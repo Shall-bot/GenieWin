@@ -1,4 +1,4 @@
-﻿<Project Sdk="Microsoft.NET.Sdk">
+<Project Sdk="Microsoft.NET.Sdk">
 
   <PropertyGroup>
     <OutputType>WinExe</OutputType>
@@ -12,8 +12,12 @@
     <AssemblyName>GenieWin</AssemblyName>
     <RootNamespace>GenieWin</RootNamespace>
     <Product>GenieWin</Product>
-    <Description>Genie minimize/restore animation for Windows (prototype)</Description>
-    <Version>0.1.0</Version>
+    <Description>macOS-style genie animation for minimizing, restoring and opening windows</Description>
+    <Version>1.0.0</Version>
+    <ApplicationIcon>GenieWin.ico</ApplicationIcon>
+    <!-- native DLLs are built per architecture (src/GenieHook|GenieRender/<arch>/) -->
+    <GenieArch Condition="'$(RuntimeIdentifier)' == 'win-arm64'">arm64</GenieArch>
+    <GenieArch Condition="'$(GenieArch)' == ''">x64</GenieArch>
     <!-- WinForms is only used for the tray icon; avoid ambiguous global usings -->
     <!-- lean runtime: no background-GC heaps, no ICU culture data, return memory to the OS -->
     <ConcurrentGarbageCollection>false</ConcurrentGarbageCollection>
@@ -23,10 +27,12 @@
   </PropertyGroup>
 
   <ItemGroup>
-    <!-- native hook; rebuild with src/GenieHook/build.ps1 (Zig) -->
-    <None Include="..\GenieHook\GenieHook.dll" Link="GenieHook.dll" CopyToOutputDirectory="PreserveNewest" />
-    <!-- GPU overlay renderer; rebuild with src/GenieRender/build.ps1 (Zig) -->
-    <None Include="..\GenieRender\GenieRender.dll" Link="GenieRender.dll" CopyToOutputDirectory="PreserveNewest" />
+    <!-- native hook and GPU renderer, built with Zig (build-native.ps1); copied for dev runs and
+         embedded for the single-file setup, which writes them next to the installed exe -->
+    <None Include="..\GenieHook\$(GenieArch)\GenieHook.dll" Link="GenieHook.dll" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="Never" />
+    <None Include="..\GenieRender\$(GenieArch)\GenieRender.dll" Link="GenieRender.dll" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="Never" />
+    <EmbeddedResource Include="..\GenieHook\$(GenieArch)\GenieHook.dll" LogicalName="GenieWin.Native.GenieHook.dll" />
+    <EmbeddedResource Include="..\GenieRender\$(GenieArch)\GenieRender.dll" LogicalName="GenieWin.Native.GenieRender.dll" />
   </ItemGroup>
 
   <ItemGroup>

@@ -18,13 +18,31 @@ public partial class App : System.Windows.Application
     protected override void OnStartup(StartupEventArgs e)
     {
         base.OnStartup(e);
-        // WPF only draws the small notice window now; the genie has its own Direct3D 11 renderer
+        // WPF only draws the small dialogs; the genie has its own Direct3D 11 renderer
         // (GenieRender.dll). Keeping WPF in software mode avoids its ~100 MB Direct3D 9 device.
         System.Windows.Media.RenderOptions.ProcessRenderMode = System.Windows.Interop.RenderMode.SoftwareOnly;
+        DispatcherUnhandledException += (_, ex) => { Log.Write("unhandled: " + ex.Exception); ex.Handled = true; };
+        // GenieRender.dll always comes from the exe's folder (also for the single-file build)
+        System.Runtime.InteropServices.NativeLibrary.SetDllImportResolver(typeof(App).Assembly, (name, _, _) =>
+            name == "GenieRender.dll" && System.Runtime.InteropServices.NativeLibrary.TryLoad(
+                System.IO.Path.Combine(AppContext.BaseDirectory, name), out var h) ? h : IntPtr.Zero);
+
+        if (e.Args.Contains("--uninstall", StringComparer.OrdinalIgnoreCase))
+        {
+            RunUninstall(quiet: e.Args.Contains("--quiet", StringComparer.OrdinalIgnoreCase));
+            return;
+        }
+        if (Installer.IsSetupRun)
+        {
+            RunSetup();
+            return;
+        }
+        try { Installer.ExtractNativeDlls(AppContext.BaseDirectory); }
+        catch (Exception ex) { Log.Write("native DLLs: " + ex.Message); }
+
         _single = new Mutex(true, "GenieWin.SingleInstance", out bool first);
         if (!first) { Shutdown(); return; }
-
-        DispatcherUnhandledException += (_, ex) => { Log.Write("unhandled: " + ex.Exception); ex.Handled = true; };
+        ListenForQuit();
         Log.Write($"start; system minimize animation={(Native.SystemMinimizeAnimationOn() ? "on" : "off")}, " +
                   $"client area animation={(Native.ClientAreaAnimationOn() ? "on" : "off")}");
 
@@ -44,7 +62,88 @@ public partial class App : System.Windows.Application
     }
 
     private void ShowNotice() =>
-        new NoticeWindow(Native.SystemMinimizeAnimationOn(), !Native.ClientAreaAnimationOn()).Show();
+        new NoticeWindow(Native.SystemMinimizeAnimationOn(), !Native.ClientAreaAnimationOn(), _settings).Show();
+
+    /// <summary>An update or uninstall asks the running copy to quit through a named event.</summary>
+    private void ListenForQuit()
+    {
+        var quit = new EventWaitHandle(false, EventResetMode.AutoReset, Installer.QuitEventName);
+        var t = new Thread(() =>
+        {
+            quit.WaitOne();
+            Dispatcher.BeginInvoke(Quit);
+        }) { IsBackground = true, Name = "GenieWin quit listener" };
+        t.Start();
+    }
+
+    private void RunSetup()
+    {
+        bool update = Installer.IsInstalled;
+        var dlg = new GlassDialog(update ? "Update GenieWin" : "Install GenieWin",
+            (update ? $"GenieWin is already installed. This installs version {Installer.Version}.\n\n" :
+                      "GenieWin plays a macOS-style genie when you minimize, restore or open app windows.\n\n") +
+            "It installs for your account only (no admin rights) into\n" + Installer.InstallDir +
+            ",\nstarts with Windows, and can be removed in Settings › Apps › Installed apps.",
+            showInTaskbar: true);
+        dlg.Closed += (_, _) => { if (!_setupBusy) Shutdown(); };
+        dlg.AddButton(update ? "Update" : "Install", primary: true, async () =>
+        {
+            _setupBusy = true;
+            dlg.ClearButtons();
+            try
+            {
+                await Task.Run(() => Installer.Install(s => dlg.Dispatcher.Invoke(() => dlg.SetStatus(s))));
+                dlg.SetStatus("Done. GenieWin is starting; its icon is in the taskbar corner.");
+                System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo(Installer.InstalledExe) { UseShellExecute = true });
+                await Task.Delay(1800);
+            }
+            catch (Exception ex)
+            {
+                Log.Write("install failed: " + ex);
+                dlg.SetStatus("Install failed: " + ex.Message);
+                _setupBusy = false;
+                dlg.AddButton("Close", primary: false, dlg.Close);
+                return;
+            }
+            Shutdown();
+        });
+        dlg.AddButton("Cancel", primary: false, dlg.Close);
+        dlg.Show();
+    }
+
+    private bool _setupBusy;
+
+    private void RunUninstall(bool quiet)
+    {
+        var settings = Settings.Load();
+        if (quiet)
+        {
+            try { Installer.Uninstall(_ => { }, settings); } catch (Exception ex) { Log.Write("uninstall failed: " + ex); }
+            Shutdown();
+            return;
+        }
+        var dlg = new GlassDialog("Uninstall GenieWin?",
+            "This removes GenieWin, its Start menu entry and its startup entry." +
+            (settings.TurnedOffSystemAnimation ? "\n\nWindows' own minimize animation, which GenieWin turned off, will be turned back on." : ""),
+            showInTaskbar: true);
+        dlg.Closed += (_, _) => Shutdown();
+        dlg.AddButton("Uninstall", primary: true, async () =>
+        {
+            dlg.ClearButtons();
+            try
+            {
+                await Task.Run(() => Installer.Uninstall(s => dlg.Dispatcher.Invoke(() => dlg.SetStatus(s)), settings));
+                dlg.SetStatus("GenieWin has been removed.");
+            }
+            catch (Exception ex)
+            {
+                dlg.SetStatus("Uninstall failed: " + ex.Message);
+            }
+            dlg.AddButton("Close", primary: true, dlg.Close);
+        });
+        dlg.AddButton("Cancel", primary: false, dlg.Close);
+        dlg.Show();
+    }
 
     private void CreateTray()
     {

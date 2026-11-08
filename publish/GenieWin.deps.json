@@ -7,7 +7,7 @@
   "targets": {
     ".NETCoreApp,Version=v10.0": {},
     ".NETCoreApp,Version=v10.0/win-x64": {
-      "GenieWin/0.1.0": {
+      "GenieWin/1.0.0": {
         "runtime": {
           "GenieWin.dll": {}
         }
@@ -15,7 +15,7 @@
     }
   },
   "libraries": {
-    "GenieWin/0.1.0": {
+    "GenieWin/1.0.0": {
       "type": "project",
       "serviceable": false,
       "sha512": ""

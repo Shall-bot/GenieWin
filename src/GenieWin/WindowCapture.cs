@@ -1,4 +1,4 @@
-﻿using System.Runtime.InteropServices;
+using System.Runtime.InteropServices;
 using System.Windows.Media;
 using System.Windows.Media.Imaging;
 using static GenieWin.Native;
@@ -11,6 +11,8 @@ internal sealed class Snapshot
     public required BitmapSource Image { get; init; } // 96 dpi, so 1 image unit = 1 physical px
     public required RECT Bounds { get; init; }        // visible bounds on screen, physical px
     public DateTime TakenUtc { get; init; } = DateTime.UtcNow;
+    /// <summary>Copied from the screen: exactly what the user sees (Mica/Acrylic transparency included).</summary>
+    public bool Exact { get; init; }
     public long Bytes => (long)Image.PixelWidth * Image.PixelHeight * 4;
 }
 
@@ -99,6 +101,74 @@ internal static class WindowCapture
         var bmp = BitmapSource.Create(cw, ch, 96, 96, PixelFormats.Pbgra32, null, pixels, cw * 4);
         bmp.Freeze();
         return new Snapshot { Image = bmp, Bounds = vis };
+    }
+
+    /// <summary>
+    /// Exact copy of an uncovered window straight from the screen. PrintWindow renders see-through
+    /// backgrounds (Windows 11 Mica/Acrylic, e.g. File Explorer) as solid, so a genie made from it
+    /// jumps from solid to see-through when the real window takes over. A screen copy is the real
+    /// look. Only used when no other visible window overlaps it (that would end up in the picture).
+    /// </summary>
+    public static Snapshot? CaptureFromScreen(IntPtr hwnd, out string why)
+    {
+        why = "";
+        if (!IsWindow(hwnd) || IsIconic(hwnd) || !IsWindowVisible(hwnd)) { why = "not visible"; return null; }
+        var vis = VisibleBounds(hwnd);
+        if (vis.Width < 40 || vis.Height < 30) { why = "too small"; return null; }
+        int vx = GetSystemMetrics(76), vy = GetSystemMetrics(77), vw = GetSystemMetrics(78), vh = GetSystemMetrics(79);
+        if (vis.Left < vx || vis.Top < vy || vis.Right > vx + vw || vis.Bottom > vy + vh) { why = "partly off-screen"; return null; }
+        if (IsCovered(hwnd, vis, out why)) return null;
+
+        IntPtr screen = GetDC(IntPtr.Zero);
+        byte[]? pixels;
+        try
+        {
+            pixels = RenderToBuffer(vis.Width, vis.Height,
+                memDc => BitBlt(memDc, 0, 0, vis.Width, vis.Height, screen, vis.Left, vis.Top, SRCCOPY | CAPTUREBLT),
+                0, 0, vis.Width, vis.Height);
+        }
+        finally { ReleaseDC(IntPtr.Zero, screen); }
+        if (pixels == null) { why = "screen copy failed"; return null; }
+
+        if (!IsZoomed(hwnd) && Environment.OSVersion.Version.Build >= 22000)
+        {
+            uint dpi = 96;
+            try { GetDpiForMonitor(MonitorFromRect(ref vis, MONITOR_DEFAULTTONEAREST), 0, out dpi, out _); } catch { }
+            RoundCorners(pixels, vis.Width, vis.Height, 8.0 * dpi / 96.0); // the screen behind the corners
+        }
+        var bmp = BitmapSource.Create(vis.Width, vis.Height, 96, 96, PixelFormats.Pbgra32, null, pixels, vis.Width * 4);
+        bmp.Freeze();
+        return new Snapshot { Image = bmp, Bounds = vis, Exact = true };
+    }
+
+    private delegate bool EnumProc(IntPtr hwnd, IntPtr lParam);
+    [System.Runtime.InteropServices.DllImport("user32.dll")] private static extern bool EnumWindows(EnumProc proc, IntPtr lParam);
+    [System.Runtime.InteropServices.DllImport("user32.dll")] private static extern int GetSystemMetrics(int index);
+
+    /// <summary>Does a visible window above <paramref name="hwnd"/> overlap <paramref name="r"/>?</summary>
+    private static bool IsCovered(IntPtr hwnd, RECT r, out string why)
+    {
+        string found = "";
+        EnumWindows((h, _) =>
+        {
+            if (h == hwnd) return false; // reached the window: everything above has been checked
+            if (!IsWindowVisible(h) || IsIconic(h)) return true;
+            if (DwmGetWindowAttribute(h, DWMWA_CLOAKED, out int cloaked, 4) == 0 && cloaked != 0) return true;
+            string cls = ClassOf(h);
+            long ex = GetWindowLongPtr(h, GWL_EXSTYLE).ToInt64();
+            // click-through overlays (e.g. assistant overlays) are usually empty; our own genie is not
+            if ((ex & WS_EX_TRANSPARENT) != 0 && cls != "GenieWinOverlay") return true;
+            var b = VisibleBounds(h);
+            if (b.Width <= 0 || b.Height <= 0) return true;
+            if (b.Left < r.Right && b.Right > r.Left && b.Top < r.Bottom && b.Bottom > r.Top)
+            {
+                found = $"covered by [{cls}] '{TitleOf(h)}'";
+                return false;
+            }
+            return true;
+        }, IntPtr.Zero);
+        why = found;
+        return found.Length > 0;
     }
 
     private static unsafe byte[]? RenderToBuffer(int w, int h, Func<IntPtr, bool> draw, int cx, int cy, int cw, int ch)

@@ -171,17 +171,23 @@ internal sealed class GenieController : IDisposable
         GenieJob? job = null;
         try
         {
-            var snap = WindowCapture.CaptureWindow(hwnd) ?? _cache.GetWindow(hwnd);
+            // Prefer an exact copy from the screen (keeps see-through Mica/Acrylic); PrintWindow otherwise.
+            var snap = WindowCapture.CaptureFromScreen(hwnd, out string why) ?? WindowCapture.CaptureWindow(hwnd) ?? _cache.GetWindow(hwnd);
             if (snap != null)
             {
                 var target = _taskbar.Locate(hwnd, snap.Bounds, out string src);
-                Log.Write($"minimize (hook) {hwnd:X} '{TitleOf(hwnd)}' from {snap.Bounds} → {src} {target}");
+                Log.Write($"minimize (hook) {hwnd:X} '{TitleOf(hwnd)}' from {snap.Bounds} picture={(snap.Exact ? "screen" : "PrintWindow, " + why)} → {src} {target}");
                 _cache.Store(hwnd, snap); // compressed in the background, for the restore
                 _cache.MarkMinimized(hwnd);
-                job = Play(hwnd, snap, snap.Bounds, target, -1, hold: true);
-                // let the overlay (showing the window exactly where it is) reach the screen first
+                // An exact picture covers the window invisibly. A PrintWindow one may look different
+                // (e.g. solid instead of see-through), so it fades in over the window first.
+                job = Play(hwnd, snap, snap.Bounds, target, -1, hold: true, fadeIn: !snap.Exact);
                 // the genie (showing the window exactly where it is) must be on screen first
-                if (job != null) await job.WaitFramesAsync(3);
+                if (job != null)
+                {
+                    await job.WaitFramesAsync(3);
+                    if (!snap.Exact) await Task.Delay((int)GenieJob.FadeMs);
+                }
             }
             else Log.Write($"minimize (hook) {hwnd:X}: no picture, minimizing without genie");
         }
@@ -373,7 +379,7 @@ internal sealed class GenieController : IDisposable
         Log.Write($"skip {what} {hwnd:X} '{TitleOf(hwnd)}' [{ClassOf(hwnd)}]: {why}");
     }
 
-    private GenieJob? Play(IntPtr hwnd, Snapshot snap, RECT content, RECT target, int dir, Snapshot? backdrop = null, bool hold = false)
+    private GenieJob? Play(IntPtr hwnd, Snapshot snap, RECT content, RECT target, int dir, Snapshot? backdrop = null, bool hold = false, bool fadeIn = false)
     {
         // Overlay = window ∪ target, clipped to the window's monitor.
         var mon = MonitorFromRect(ref content, MONITOR_DEFAULTTONEAREST);
@@ -399,7 +405,9 @@ internal sealed class GenieController : IDisposable
         GenieJob? job = null;
         Interlocked.Increment(ref Memory.Active);
         _lastAnimation = DateTime.UtcNow;
-        job = overlay.Play(snap, content, target, dir, backdrop, _eventTick, hold, () =>
+        // no genie shadow (turned off at the user's request; the renderer still supports one)
+        const bool shadow = false;
+        job = overlay.Play(snap, content, target, dir, backdrop, _eventTick, hold, shadow, fadeIn, () =>
         {
             Reveal(hwnd); // the genie has landed on the window (or it is minimized again)
             if (_active.TryGetValue(hwnd, out var j) && j == job) _active.Remove(hwnd);

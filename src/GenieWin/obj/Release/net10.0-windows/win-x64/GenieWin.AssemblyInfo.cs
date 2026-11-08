@@ -12,12 +12,12 @@ using System.Reflection;
 
 [assembly: System.Reflection.AssemblyCompanyAttribute("GenieWin")]
 [assembly: System.Reflection.AssemblyConfigurationAttribute("Release")]
-[assembly: System.Reflection.AssemblyDescriptionAttribute("Genie minimize/restore animation for Windows (prototype)")]
-[assembly: System.Reflection.AssemblyFileVersionAttribute("0.1.0.0")]
-[assembly: System.Reflection.AssemblyInformationalVersionAttribute("0.1.0+fa935dd6400f74607bb6b87d93eadc6ed6b0b2b3")]
+[assembly: System.Reflection.AssemblyDescriptionAttribute("macOS-style genie animation for minimizing, restoring and opening windows")]
+[assembly: System.Reflection.AssemblyFileVersionAttribute("1.0.0.0")]
+[assembly: System.Reflection.AssemblyInformationalVersionAttribute("1.0.0+d191f995949862781369f4da34747a9c7dfc0c71")]
 [assembly: System.Reflection.AssemblyProductAttribute("GenieWin")]
 [assembly: System.Reflection.AssemblyTitleAttribute("GenieWin")]
-[assembly: System.Reflection.AssemblyVersionAttribute("0.1.0.0")]
+[assembly: System.Reflection.AssemblyVersionAttribute("1.0.0.0")]
 [assembly: System.Runtime.Versioning.TargetPlatformAttribute("Windows7.0")]
 [assembly: System.Runtime.Versioning.SupportedOSPlatformAttribute("Windows7.0")]
 

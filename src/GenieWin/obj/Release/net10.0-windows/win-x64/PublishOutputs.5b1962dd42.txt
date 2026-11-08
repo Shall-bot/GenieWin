@@ -1,6 +1,4 @@
 D:\Project\GenieWin\publish\GenieWin.exe
-D:\Project\GenieWin\publish\GenieHook.dll
-D:\Project\GenieWin\publish\GenieRender.dll
 D:\Project\GenieWin\publish\GenieWin.dll
 D:\Project\GenieWin\publish\GenieWin.deps.json
 D:\Project\GenieWin\publish\GenieWin.runtimeconfig.json
