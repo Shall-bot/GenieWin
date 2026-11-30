@@ -1,0 +1,25 @@
+# .NET build output
+bin/
+obj/
+*.user
+.vs/
+
+# local installs and release artifacts (setup files go to GitHub Releases, not the repo)
+publish/
+dist/
+
+# native build by-products (the DLLs in src/*/x64 and src/*/arm64 are kept on purpose,
+# so the C# app builds without Zig; rebuild them with build-native.ps1)
+*.pdb
+*.lib
+*.exp
+src/GenieHook/GenieHook.dll
+src/GenieRender/GenieRender.dll
+
+# native spike (measurement prototype): keep the source only
+spike/*.exe
+spike/*.dll
+spike/spike-result.txt
+
+# logs
+*.log

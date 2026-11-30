@@ -1,4 +1,4 @@
-﻿// GenieHook.dll: global WH_CBT + WH_CALLWNDPROC hook loaded into every 64-bit GUI process.
+// GenieHook.dll: global WH_CBT + WH_CALLWNDPROC hook loaded into every 64-bit GUI process.
 // Lets GenieWin act *before* Windows minimizes or restores a window, so the genie can take over
 // without any visible gap (approach after ByteX420/Minimize-Effect-Windows, MIT).
 //
@@ -15,6 +15,7 @@
 // Build (x64): zig cc -shared -O2 -target x86_64-windows-gnu hook.c -o GenieHook.dll -luser32 -ldwmapi
 #include <windows.h>
 #include <dwmapi.h>
+#include <wchar.h>
 
 #define SINK_TITLE L"GenieWin.HookSink.v1"
 #define MAX_CLOAKED 32
@@ -172,9 +173,45 @@ __declspec(dllexport) LRESULT CALLBACK CallWndProc(int code, WPARAM wParam, LPAR
     return CallNextHookEx(NULL, code, wParam, lParam);
 }
 
+// Games: never load into them. Anti-cheat systems (Vanguard, Easy Anti-Cheat, BattlEye, Hyperion,
+// ...) treat a foreign DLL in the game process as a cheat and can block the game or the account,
+// and a genie is not useful there anyway. Returning FALSE from DllMain makes Windows skip the hook
+// for that process. Matched case-insensitively against the full exe path.
+static const wchar_t* const kNoHookPaths[] = {
+    L"\\steamapps\\common\\", L"\\epic games\\", L"\\riot games\\", L"\\riot vanguard\\",
+    L"\\ea games\\", L"\\electronic arts\\", L"\\ubisoft game launcher\\games\\", L"\\xboxgames\\",
+    L"\\battle.net\\", L"\\blizzard entertainment\\", L"\\rockstar games\\", L"\\gog galaxy\\games\\",
+    L"\\riot client\\", L"\\easyanticheat", L"\\battleye", L"\\roblox\\", L"\\genshin impact",
+};
+static const wchar_t* const kNoHookExes[] = {
+    L"valorant", L"league of legends", L"fortnite", L"r5apex", L"cs2.exe", L"csgo.exe", L"dota2.exe",
+    L"rainbowsix", L"escapefromtarkov", L"tslgame", L"overwatch", L"gta5", L"gtav", L"rdr2",
+    L"destiny2", L"rustclient", L"dayz", L"robloxplayer", L"cod.exe", L"modernwarfare", L"bf2042",
+    L"eldenring", L"genshinimpact", L"starrail", L"zenlesszonezero", L"thefinals", L"deltaforce",
+    L"easyanticheat", L"beservice", L"battleye", L"vgc.exe", L"faceit", L"esportal",
+};
+
+static BOOL IsExcludedProcess(void) {
+    wchar_t path[MAX_PATH * 2];
+    DWORD n = GetModuleFileNameW(NULL, path, (DWORD)(sizeof(path) / sizeof(path[0])));
+    if (n == 0 || n >= sizeof(path) / sizeof(path[0])) return FALSE;
+    CharLowerBuffW(path, n);
+    for (size_t i = 0; i < sizeof(kNoHookPaths) / sizeof(kNoHookPaths[0]); i++)
+        if (wcsstr(path, kNoHookPaths[i])) return TRUE;
+    const wchar_t* exe = wcsrchr(path, L'\\');
+    exe = exe ? exe + 1 : path;
+    for (size_t i = 0; i < sizeof(kNoHookExes) / sizeof(kNoHookExes[0]); i++)
+        if (wcsstr(exe, kNoHookExes[i])) return TRUE;
+    return FALSE;
+}
+
 BOOL WINAPI DllMain(HINSTANCE inst, DWORD reason, LPVOID reserved) {
     (void)inst;
-    if (reason == DLL_PROCESS_ATTACH) DisableThreadLibraryCalls(inst);
+    if (reason == DLL_PROCESS_ATTACH)
+    {
+        if (IsExcludedProcess()) return FALSE; // games / anti-cheat: stay out completely
+        DisableThreadLibraryCalls(inst);
+    }
     // GenieWin unhooked or exited: make sure nothing stays invisible.
     else if (reason == DLL_PROCESS_DETACH && reserved == NULL) UncloakAll(FALSE);
     return TRUE;

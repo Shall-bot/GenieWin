@@ -1,4 +1,4 @@
-<Project Sdk="Microsoft.NET.Sdk">
+﻿<Project Sdk="Microsoft.NET.Sdk">
 
   <PropertyGroup>
     <OutputType>WinExe</OutputType>
@@ -13,7 +13,7 @@
     <RootNamespace>GenieWin</RootNamespace>
     <Product>GenieWin</Product>
     <Description>macOS-style genie animation for minimizing, restoring and opening windows</Description>
-    <Version>1.0.0</Version>
+    <Version>0.1.0</Version>
     <ApplicationIcon>GenieWin.ico</ApplicationIcon>
     <!-- native DLLs are built per architecture (src/GenieHook|GenieRender/<arch>/) -->
     <GenieArch Condition="'$(RuntimeIdentifier)' == 'win-arm64'">arm64</GenieArch>
