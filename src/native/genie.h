@@ -81,6 +81,34 @@ void AnimIdleTick();                             // called ~1/s by the main thre
 
 extern HWND g_main;                      // main (message) window
 
+// ---------------------------------------------------------------- dark dialog (ui.cpp)
+struct DialogImpl;
+class Dialog {
+public:
+    Dialog(const std::wstring& title, const std::wstring& body);
+    ~Dialog();
+    void SetButtons(const std::vector<std::wstring>& buttons, int primary, std::function<void(int)> onClick);
+    void SetStatus(const std::wstring& s);
+    void SetBody(const std::wstring& s);
+    void Show(bool inTaskbar);
+    void RunModal();            // until the dialog is closed
+    void Close();
+    bool IsOpen() const;
+    HWND Hwnd() const;
+private:
+    DialogImpl* d;
+};
+
+// ---------------------------------------------------------------- install (install.cpp)
+#define GENIEWIN_VERSION L"1.0.0"
+std::wstring InstallDir();      // %LOCALAPPDATA%\Programs\GenieWin
+bool IsSetupRun();              // run from elsewhere, without the DLLs next to it
+bool ExtractNativeDlls(const std::wstring& dir);
+int RunSetup();                 // install / update dialog
+int RunUninstall(bool quiet);
+bool SetSystemMinimizeAnimationOn(bool on);
+bool SystemMinimizeAnimationIsOn();
+
 // ---------------------------------------------------------------- QOI (qoi.cpp)
 std::vector<uint8_t> QoiEncode(const uint8_t* bgra, int w, int h);
 bool QoiDecode(const std::vector<uint8_t>& data, int w, int h, std::vector<uint8_t>& bgra);

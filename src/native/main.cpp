@@ -39,14 +39,15 @@ bool ReducedMotion() {
     return !on;
 }
 
-bool SystemMinimizeAnimationOn() {
-    ANIMATIONINFO ai{sizeof(ai)};
-    return SystemParametersInfoW(SPI_GETANIMATION, sizeof(ai), &ai, 0) && ai.iMinAnimate;
-}
+bool SystemMinimizeAnimationOn() { return SystemMinimizeAnimationIsOn(); }
 
-bool SetSystemMinimizeAnimation(bool on) {
-    ANIMATIONINFO ai{sizeof(ai), on ? 1 : 0};
-    return SystemParametersInfoW(SPI_SETANIMATION, sizeof(ai), &ai, SPIF_UPDATEINIFILE | SPIF_SENDCHANGE) != 0;
+// "Turn it off for me": only that one Windows effect, only on click; uninstall turns it back on.
+void TurnOffSystemAnimation() {
+    if (SetSystemMinimizeAnimationOn(false)) {
+        g_settings.turnedOffSystemAnimation = true;
+        g_settings.Save();
+        LogF(L"system minimize animation turned off (user clicked)");
+    }
 }
 
 // ---------------------------------------------------------------- start with Windows (HKCU Run)
@@ -299,6 +300,22 @@ void AddTrayIcon() {
     Shell_NotifyIconW(NIM_ADD, &g_nid);
 }
 
+Dialog* g_notice;
+
+void ShowNotice() {
+    if (g_notice && g_notice->IsOpen()) return;
+    delete g_notice;
+    g_notice = new Dialog(L"Genie is ready",
+        L"Windows still plays its own minimize animation, so you would see both. GenieWin can turn off just that one "
+        L"effect (\"Animate windows when minimizing and maximizing\"); uninstalling GenieWin turns it back on.\n\n"
+        L"Or do it yourself: Win + R \u2192 SystemPropertiesPerformance \u2192 Visual Effects.");
+    g_notice->SetButtons({L"Turn it off for me", L"Not now"}, 0, [](int b) {
+        if (b == 0) TurnOffSystemAnimation();
+        g_notice->Close();
+    });
+    g_notice->Show(false);
+}
+
 void Balloon(const wchar_t* title, const wchar_t* text) {
     g_nid.uFlags = NIF_INFO;
     wcsncpy(g_nid.szInfoTitle, title, 63);
@@ -326,7 +343,7 @@ void ShowMenu() {
     case ID_TOGGLE: SetEnabled(!g_enabled); g_settings.enabled = g_enabled; g_settings.Save(); UpdateTip(); break;
     case ID_AUTOSTART: SetAutoStart(!AutoStartEnabled()); break;
     case ID_SYSANIM:
-        if (SetSystemMinimizeAnimation(false)) { g_settings.turnedOffSystemAnimation = true; g_settings.Save(); LogF(L"system minimize animation turned off (user clicked)"); }
+        TurnOffSystemAnimation();
         break;
     case ID_QUIT: DestroyWindow(g_main); break;
     }
@@ -486,6 +503,20 @@ void Settings::Save() const {
 int WINAPI wWinMain(HINSTANCE inst, HINSTANCE, PWSTR, int) {
     g_inst = inst;
     InitializeCriticalSection(&g_logCs);
+    AllowDarkMenus();
+
+    int argc = 0;
+    LPWSTR* argv = CommandLineToArgvW(GetCommandLineW(), &argc);
+    bool uninstall = false, quiet = false;
+    for (int i = 1; i < argc; i++) {
+        if (_wcsicmp(argv[i], L"--uninstall") == 0) uninstall = true;
+        if (_wcsicmp(argv[i], L"--quiet") == 0) quiet = true;
+    }
+    LocalFree(argv);
+    if (uninstall) return RunUninstall(quiet);
+    if (IsSetupRun()) return RunSetup();
+    ExtractNativeDlls(ExeDir()); // an installed copy always has them; refresh if this build differs
+
     HANDLE single = CreateMutexW(nullptr, TRUE, L"GenieWin.SingleInstance"); // shared with v0.1: never both
     if (GetLastError() == ERROR_ALREADY_EXISTS) return 0;
     HANDLE quit = CreateEventW(nullptr, FALSE, FALSE, L"GenieWin.Quit");
@@ -497,11 +528,10 @@ int WINAPI wWinMain(HINSTANCE inst, HINSTANCE, PWSTR, int) {
     MsgOpen = RegisterWindowMessageW(L"GenieWin.Open");
     g_taskbarCreated = RegisterWindowMessageW(L"TaskbarCreated");
 
-    LogF(L"start (native %s); system minimize animation=%s, animation effects=%s", L"1.0-dev",
+    LogF(L"start (native %s); system minimize animation=%s, animation effects=%s", GENIEWIN_VERSION,
          SystemMinimizeAnimationOn() ? L"on" : L"off", ReducedMotion() ? L"off" : L"on");
     g_settings.Load();
     RefreshAutoStart();
-    AllowDarkMenus();
 
     // The hook finds us by this exact title (FindWindow), so the main window is the "sink".
     WNDCLASSEXW wc{sizeof(wc)};
@@ -525,9 +555,7 @@ int WINAPI wWinMain(HINSTANCE inst, HINSTANCE, PWSTR, int) {
     if (SystemMinimizeAnimationOn() && !g_settings.noticeShown) {
         g_settings.noticeShown = true;
         g_settings.Save();
-        Balloon(L"GenieWin is running",
-                L"Windows' own minimize animation is on, so you would see both. Right-click this icon and choose "
-                L"\"Turn off Windows' own minimize animation\".");
+        ShowNotice();
     }
 
     MSG m;
