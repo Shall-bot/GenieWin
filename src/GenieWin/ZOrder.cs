@@ -39,7 +39,7 @@ internal static class ZOrder
             if (!IsWindowVisible(h)) return true;
             if (ClassOf(h) == "Shell_TrayWnd") { pastTaskbar = true; return true; }
             GetWindowThreadProcessId(h, out uint pid);
-            if (pid == pokePid && TitleOf(h).StartsWith("PokéTray", StringComparison.Ordinal))
+            if (pid == pokePid) // any visible topmost window of the pet app (pet, note, tray, ...)
             {
                 poke.Add(h);
                 if (pastTaskbar) belowTaskbar = true;
@@ -68,11 +68,14 @@ internal static class ZOrder
             try
             {
                 using var p = System.Diagnostics.Process.GetProcessById((int)_pokePid);
-                if (!p.HasExited && p.ProcessName.Equals("PokeTray", StringComparison.OrdinalIgnoreCase)) return _pokePid;
+                if (!p.HasExited && (p.ProcessName.Equals("Monstray", StringComparison.OrdinalIgnoreCase) ||
+                                     p.ProcessName.Equals("PokeTray", StringComparison.OrdinalIgnoreCase))) return _pokePid;
             }
             catch { }
         }
-        var procs = System.Diagnostics.Process.GetProcessesByName("PokeTray");
+        // the author's desktop pet: PokéTray, since renamed Monstray
+        var procs = System.Diagnostics.Process.GetProcessesByName("Monstray");
+        if (procs.Length == 0) procs = System.Diagnostics.Process.GetProcessesByName("PokeTray");
         _pokePid = procs.Length > 0 ? (uint)procs[0].Id : 0;
         foreach (var p in procs) p.Dispose();
         return _pokePid;
