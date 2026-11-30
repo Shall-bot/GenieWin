@@ -23,3 +23,6 @@ spike/spike-result.txt
 
 # logs
 *.log
+
+# native host build output
+out/
