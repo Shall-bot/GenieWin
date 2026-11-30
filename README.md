@@ -7,6 +7,24 @@ out. It runs as a small tray app.
 > **Status: v0.1 preview.** It works well on the author's PC, but it has not been tested on
 > many machines yet. See [Known issues](#known-issues). Reports are welcome in Issues.
 
+## ⬇️ Download
+
+| Your PC | Download |
+|---|---|
+| **Most PCs** (Intel / AMD) | **[GenieWin-Setup-x64.exe](https://github.com/Shall-bot/GenieWin/releases/latest/download/GenieWin-Setup-x64.exe)** |
+| ARM PCs (e.g. Snapdragon) | [GenieWin-Setup-arm64.exe](https://github.com/Shall-bot/GenieWin/releases/latest/download/GenieWin-Setup-arm64.exe) (untested) |
+
+Not sure which one? Pick **x64**. Then:
+
+1. Open the downloaded file. If Windows says **"Windows protected your PC"**, click
+   **More info → Run anyway** (the file isn't code-signed).
+2. Click **Install**. No admin rights are needed.
+3. Look for the light-blue funnel icon in the taskbar corner (maybe under **^**), and click
+   **Turn it off for me** when it asks about Windows' own minimize animation.
+
+📖 **Step-by-step guide: [English](docs/GUIDE.md) ·
+[Bahasa Indonesia](docs/PANDUAN.md)** · All versions: [Releases](https://github.com/Shall-bot/GenieWin/releases)
+
 ## Features
 
 - Genie animation on **minimize**, **restore** and **app launch**, into and out of each app's
@@ -28,15 +46,9 @@ out. It runs as a small tray app.
 
 ## Install
 
-1. Download `GenieWin-Setup-x64.exe` (or `-arm64.exe`) from
-   [Releases](../../releases).
-2. Run it and click **Install**. It installs for your account only, into
-   `%LOCALAPPDATA%\Programs\GenieWin`.
-3. Windows may show **"Windows protected your PC"** because the file is not code-signed. Click
-   **More info → Run anyway**.
-
-GenieWin starts right away. Its icon (a light-blue funnel) is in the taskbar corner; it may be
-under the **^** arrow.
+See [Download](#️-download) above. GenieWin installs for your account only, into
+`%LOCALAPPDATA%\Programs\GenieWin`, and starts right away. Its icon (a light-blue funnel) is in
+the taskbar corner; it may be under the **^** arrow.
 
 ### Turn off Windows' own minimize animation
 
