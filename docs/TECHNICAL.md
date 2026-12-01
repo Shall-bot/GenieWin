@@ -4,11 +4,13 @@ GenieWin has three parts:
 
 | Part | What it does |
 |---|---|
-| `GenieWin.exe` (C#, .NET 10) | Tray app: decides when to animate, captures windows, finds taskbar buttons, installs and uninstalls itself |
+| `GenieWin.exe` (`src/native`, C++17, plain Win32) | Tray app: decides when to animate, captures windows, finds taskbar buttons, installs and uninstalls itself |
 | `GenieHook.dll` (`src/GenieHook/hook.c`) | Global `WH_CBT` + `WH_CALLWNDPROC` hook, loaded into other 64-bit apps |
 | `GenieRender.dll` (`src/GenieRender/render.cpp`) | Direct3D 11 + DirectComposition renderer for the genie overlay |
 
-Both DLLs are built with Zig (`build-native.ps1`, x64 and arm64), so no Visual Studio is needed.
+Everything is built with Zig (`build-native.ps1` for the DLLs, `src/native/build.ps1` for the exe;
+x64 and arm64), so no Visual Studio is needed. The exe is compiled without exceptions or RTTI and
+links only system DLLs. v0.1 used a C# (.NET 10) host, still in `src/GenieWin` for reference.
 
 ## Why a hook
 
@@ -54,12 +56,11 @@ the app's taskbar button. Only unowned windows with a caption or system menu and
 - **Load location:** GenieWin loads a per-build copy of the hook from `hook\` next to its exe,
   so a rebuilt DLL never collides with one still loaded in other apps.
 
-### Fallback (32-bit apps, or no hook)
+### 32-bit apps
 
-`SetWinEventHook` for minimize/restore. Pictures come from a background capture of the
-foreground window (about once a second), because the window is already iconic when the event
-arrives. On restore the window is hidden with `WS_EX_LAYERED` + alpha 0 until the genie lands.
-About one frame of flicker remains at the start of a minimize.
+The hook is 64-bit only, so 32-bit apps (and x64 apps under emulation on ARM64) aren't hooked.
+They minimize, restore and open the normal Windows way, without a genie. (v0.1 had a WinEvent
+fallback with about one frame of flicker; v1.0 leaves it out for now.)
 
 ## Capture
 
@@ -69,8 +70,9 @@ About one frame of flicker remains at the start of a minimize.
 - **Otherwise** `PrintWindow(PW_RENDERFULLCONTENT)`, and the genie fades in over 90 ms before the
   window is minimized underneath.
 - Pictures are cropped to the DWM visible bounds, and the Windows 11 corners are rounded.
-- Pictures of minimized windows are kept PNG-compressed in memory (`SnapshotCache`) for the
-  restore. Nothing is written to disk.
+- Pictures of minimized windows are kept QOI-compressed in memory (`cache.cpp`, at most 24
+  pictures and 48 MB) for the restore. Compression runs on the thread pool. Nothing is written
+  to disk.
 
 ## Taskbar target
 
@@ -88,7 +90,8 @@ taskbar.
   DirectComposition. Nothing is copied back to the CPU.
 - The overlay leaves out the monitor's bottom pixel row: a topmost window the size of the monitor
   makes Windows think a fullscreen app runs and switches on automatic Do not disturb.
-- It sits below the author's PokéTray windows and above the taskbar (`ZOrder.cs`).
+- It sits below the topmost windows of the author's desktop pet (Monstray, formerly PokéTray)
+  and above the taskbar (`anim.cpp`).
 - A render thread builds the mesh from real elapsed time, presents, and waits for the next DWM
   frame (`DwmFlush`).
 - The genie math: a sine funnel `s = (1 - cos(pi*k)) / 2` toward the target. The flow runs from
@@ -97,63 +100,53 @@ taskbar.
 - The picture is mip-mapped and sampled anisotropically (no shimmer when the funnel squeezes
   text), and the mesh edges are anti-aliased in the pixel shader. There is no shadow; the
   renderer can draw one (`gr_overlay_shadow`), but it is switched off.
-- The overlay swap chain is released after 8 s idle and recreated in about 5 ms.
+- The overlay swap chain is released after 8 s idle and recreated in about 5 ms. The Direct3D
+  device is released after 60 s idle and recreated in about 36 ms.
 
 Measured on an Intel iGPU at 1920×1200, 144 Hz: 0–1 late frames per animation and the longest
 frame gap under 10 ms, for normal and maximized windows.
 
 ## Memory
 
-Task Manager shows about 20 MB right after start and 60–110 MB after long use. Most of that is
-.NET, WPF/WinForms and the Direct3D device.
-
-A native host (no .NET) was prototyped in `spike/spike.cpp`. It reuses `GenieRender.dll` as-is:
-
-| | Native spike |
+| | v1.0 (native) |
 |---|---|
-| Idle, no GPU | 1.1 MB |
-| GPU warm-up, first time per process | 1.5 s (driver load) |
-| GPU warm-up after that | 31 ms |
-| Upload 1920×1140 picture with mips | 1.4–2.1 ms |
-| Longest frame gap | 7.5 ms |
-| During an animation | ~55 MB |
-| exe size | 222 KB |
+| Idle (GPU released, working set trimmed) | about 1.5 MB |
+| During an animation | about 80 MB, mostly the Direct3D device |
+| GPU warm-up after idle | about 36 ms |
+| Setup / exe size | about 1 MB, both DLLs embedded |
 
-This is the plan for v1.0. The GPU is warmed up while the mouse is over title-bar buttons or the
-taskbar, and released when idle.
+v0.1 (.NET) used about 20 MB right after start and 60–110 MB after long use.
 
-## Install and uninstall (`Installer.cs`)
+## Install and uninstall (`install.cpp`)
 
-The release setup is GenieWin itself, published as one self-contained file with both DLLs
-embedded as resources. Run from anywhere other than the install folder, it offers to install:
+The release setup is `GenieWin.exe` itself, with both DLLs embedded as resources (RCDATA 101
+and 102). Run from anywhere other than the install folder, with no DLLs next to it, it offers
+to install:
 
 - Per user, no admin rights, into `%LOCALAPPDATA%\Programs\GenieWin`, with a Start menu
   shortcut, `HKCU\...\Run\GenieWin`, and an uninstall entry under
   `HKCU\...\Uninstall\GenieWin`.
-- Running a newer setup signals the running copy to quit (named event `GenieWin.Quit`) and
-  updates it.
+- Running a newer setup signals the running copy to quit (named event `GenieWin.Quit`, which
+  v0.1 also listens to) and updates it in place.
 - `--uninstall` removes everything. It turns Windows' minimize animation back on if GenieWin
   turned it off, and deletes the folders after it exits. A hook DLL still loaded in some app is
   removed at the next sign-in through `RunOnce`.
 
 Note for development: a terminal inside a packaged (MSIX) app, such as the Claude desktop app,
 has its HKCU and AppData writes virtualized into that app's private copy, so Windows never sees
-them. `install.ps1` therefore writes the startup entry and starts GenieWin through a short-lived
+them. To test the real install from such a terminal, run the setup through a short-lived
 scheduled task.
 
-## Source files
+## Source files (`src/native`)
 
 | File | Role |
 |---|---|
-| `App.xaml.cs` | Start-up routing (setup, uninstall, normal), tray icon and menu |
-| `GenieController.cs` | Hook and WinEvent flows, eligibility, starting and reversing animations |
-| `HookHost.cs` | Installs the hook, hosts the sink window, sends DoMinimize/Uncloak |
-| `GenieOverlay.cs` | Render loop, `GenieJob` (mesh and timing), per-monitor `MonitorOverlay` |
-| `GenieEngine.cs` | Easing helpers (the WPF slice engine class in it is legacy and unused) |
-| `WindowCapture.cs` | Screen copy, `PrintWindow`, eligibility checks |
-| `SnapshotCache.cs` | PNG-compressed pictures, background capture, prompt memory release |
-| `TaskbarLocator.cs` | UI Automation taskbar button lookup |
-| `ZOrder.cs` | Overlay stacking under PokéTray and above the taskbar |
-| `WindowHider.cs` | Layered-alpha hiding for the fallback path |
-| `Installer.cs`, `GlassDialog.cs`, `NoticeWindow.cs` | Setup, uninstall, first-run note |
-| `Native.cs`, `Support.cs` | Win32 interop, log, settings, *Start with Windows* |
+| `main.cpp` | Start-up routing (setup, uninstall, normal), hook and WinEvent flows, tray icon and menu, settings, log |
+| `anim.cpp` | Loads `GenieRender.dll`, render thread, per-monitor overlays, mesh and timing, z-order, idle release |
+| `capture.cpp` | Eligibility checks, screen copy, `PrintWindow`, rounded corners |
+| `cache.cpp`, `qoi.cpp` | Compressed picture cache for restores |
+| `taskbar.cpp` | UI Automation taskbar button lookup on a background thread |
+| `install.cpp` | Setup, update, uninstall, *Start with Windows* |
+| `ui.cpp` | Small dark dialog used by the setup and the first-run note |
+| `genie.h` | Shared declarations |
+| `GenieWin.rc`, `.manifest`, `.ico` | Icon, version info, per-monitor DPI manifest |

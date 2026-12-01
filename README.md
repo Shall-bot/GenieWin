@@ -4,8 +4,9 @@ A genie animation for Windows 11, inspired by the macOS "genie" effect. When you
 window it pours into its taskbar button; when you restore it, or open an app, it flows back
 out. It runs as a small tray app.
 
-> **Status: v0.1 preview.** It works well on the author's PC, but it has not been tested on
-> many machines yet. See [Known issues](#known-issues). Reports are welcome in Issues.
+> **Status: v1.0.** A small native app: about a 1 MB download, and under 2 MB of memory while
+> idle. It has been tested mainly on the author's PC, so see [Known issues](#known-issues).
+> Reports are welcome in Issues.
 
 ## ⬇️ Download
 
@@ -22,6 +23,8 @@ Not sure which one? Pick **x64**. Then:
 3. Look for the light-blue funnel icon in the taskbar corner (maybe under **^**), and click
    **Turn it off for me** when it asks about Windows' own minimize animation.
 
+Already using v0.1? Run the new setup and click **Update**. It replaces v0.1 in place.
+
 📖 **Step-by-step guide: [English](docs/GUIDE.md) ·
 [Bahasa Indonesia](docs/PANDUAN.md)** · All versions: [Releases](https://github.com/Shall-bot/GenieWin/releases)
 
@@ -34,6 +37,8 @@ Not sure which one? Pick **x64**. Then:
 - **Keeps the look of see-through windows** (Windows 11 Mica, e.g. File Explorer) by copying
   what is on screen.
 - **GPU-rendered** (Direct3D 11 + DirectComposition), paced to your display's refresh rate.
+- **Light:** native Win32 code with no runtime to install. It releases the GPU after a minute
+  without animations, so it uses about 1.5 MB of memory while idle.
 - Per-user install with **no admin rights**, *Start with Windows*, and a normal uninstaller in
   Settings › Apps.
 - Respects **Settings › Accessibility › Animation effects**: when that is off (reduced motion),
@@ -42,7 +47,7 @@ Not sure which one? Pick **x64**. Then:
 ## Requirements
 
 - Windows 11, 64-bit (x64). An ARM64 build is included but **untested**.
-- Nothing else: the setup file includes the .NET runtime.
+- Nothing else.
 
 ## Install
 
@@ -61,8 +66,8 @@ maximizing"**.
 ## Usage
 
 - **Left-click** the tray icon: turn the genie on or off.
-- **Right-click** it for the menu: *Genie animations*, *Start with Windows*, *Setup help…*,
-  *Quit*.
+- **Right-click** it for the menu: *Genie animations*, *Start with Windows*, *Quit*, and
+  *Turn off Windows' own minimize animation* while that animation is still on.
 - *Start with Windows* is a normal startup entry, so you can also switch it in
   Task Manager › Startup apps.
 
@@ -89,12 +94,11 @@ turned it off.
 
 ## Known issues
 
-- **Memory:** about 20 MB right after start, settling at **60–110 MB** after a day of use. The
-  setup file is about **66 MB** because it bundles .NET. A native rewrite planned for v1.0
-  measured about 1 MB idle and a 222 KB exe in a prototype.
-- **32-bit apps** aren't hooked. They get a fallback with about one frame of flicker at the
-  start of a minimize.
-- **ARM64:** untested. On ARM64 PCs, x64 apps running under emulation get the fallback.
+- **Memory:** about 1.5 MB while idle. During an animation it briefly uses about 80 MB for the
+  GPU, and gives that back about a minute later.
+- **32-bit apps** aren't hooked, so they minimize and open the normal Windows way, without a
+  genie.
+- **ARM64:** untested. On ARM64 PCs, x64 apps running under emulation aren't animated.
 - **Not tested yet:** multiple monitors with mixed DPI, auto-hide taskbar, AMD/NVIDIA GPUs and
   low-end PCs. Reports are very welcome.
 - At most 4 genies play at once. **Win + M** minimizes everything, so only the first 4 windows
@@ -102,23 +106,20 @@ turned it off.
 
 ## Build from source
 
-Requirements: the [.NET 10 SDK](https://dotnet.microsoft.com/download). The prebuilt native
-DLLs are in `src/GenieHook/<arch>` and `src/GenieRender/<arch>`. To rebuild them you need
-[Zig](https://ziglang.org) 0.17 (no Visual Studio needed).
+Requirements: [Zig](https://ziglang.org) 0.17. No Visual Studio is needed.
 
 ```powershell
-# native DLLs (optional; x64 + arm64), Zig path is a parameter
+# hook and renderer DLLs (optional: prebuilt copies are in src/GenieHook/<arch> and src/GenieRender/<arch>)
 powershell -ExecutionPolicy Bypass -File build-native.ps1 -Zig C:\path\to\zig.exe
 
-# app (development build)
-dotnet build -c Release src/GenieWin/GenieWin.csproj
-
-# setup files for release -> dist\GenieWin-Setup-x64.exe and -arm64.exe
-powershell -ExecutionPolicy Bypass -File build-setup.ps1 -SkipNative
+# the app -> out\x64\GenieWin.exe and dist\GenieWin-Setup-x64.exe (add -Arch arm64 for ARM)
+powershell -ExecutionPolicy Bypass -File src\native\build.ps1 -Zig C:\path\to\zig.exe
 ```
 
-`install.ps1` installs a framework-dependent build into `publish\` on your own PC and registers
-it for *Start with Windows*. How it all works is described in [docs/TECHNICAL.md](docs/TECHNICAL.md).
+`out\<arch>\GenieWin.exe` runs as a portable copy, because the DLLs sit next to it. The same exe
+without the DLLs next to it is the setup. How it all works is described in
+[docs/TECHNICAL.md](docs/TECHNICAL.md). The v0.1 app (C#, .NET 10) is still in `src/GenieWin`
+for reference.
 
 ## Credits
 

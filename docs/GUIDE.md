@@ -56,12 +56,13 @@ The tray icon:
 | Action | What it does |
 |---|---|
 | **Left-click** | Turns the genie on or off |
-| **Right-click** | Menu: *Genie animations*, *Start with Windows*, *Setup help…*, *Quit* |
+| **Right-click** | Menu: *Genie animations*, *Start with Windows*, *Quit*, and *Turn off Windows' own minimize animation* while that animation is still on |
 
 ## 5. Update
 
 Download the newest setup file and run it. It shows **Update**: click it, and GenieWin closes
-the running copy and installs the new one. Your settings are kept.
+the running copy and installs the new one. This also updates v0.1 to v1.0; v1.0 starts with
+the genie on, whatever v0.1 was set to.
 
 ## 6. Uninstall
 
@@ -76,7 +77,7 @@ minimize animation back on if GenieWin turned it off.
 | No genie at all | Check that the tray icon exists and that *Genie animations* is checked. Also check that *Settings › Accessibility › Visual effects › Animation effects* is **on**. |
 | I see two animations | Turn off Windows' own animation (step 3). |
 | My antivirus blocks or deletes it | GenieWin uses a standard Windows hook, which some antivirus tools flag. Allow it in your antivirus, or uninstall if you're not comfortable. |
-| An app or game doesn't animate | Games, admin apps and 32-bit apps are skipped on purpose (see below). |
+| An app or game doesn't animate | Games and admin apps are skipped on purpose (see below). 32-bit apps aren't supported yet. |
 | The genie goes to the middle of the taskbar | The app's taskbar button wasn't recognized. Please report the app's name in [Issues](https://github.com/Shall-bot/GenieWin/issues). |
 | It doesn't start with Windows | Right-click the tray icon and make sure *Start with Windows* is checked, and that GenieWin is enabled in *Task Manager › Startup apps*. |
 

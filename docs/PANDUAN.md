@@ -58,12 +58,13 @@ Ikon di tray:
 | Aksi | Fungsi |
 |---|---|
 | **Klik kiri** | Menyalakan atau mematikan genie |
-| **Klik kanan** | Menu: *Genie animations*, *Start with Windows*, *Setup help…*, *Quit* |
+| **Klik kanan** | Menu: *Genie animations*, *Start with Windows*, *Quit*, dan *Turn off Windows' own minimize animation* selama animasi itu masih menyala |
 
 ## 5. Update
 
 Unduh file setup terbaru, lalu jalankan. Akan muncul tombol **Update**. Klik, dan GenieWin
-menutup versi yang sedang jalan lalu memasang versi baru. Pengaturanmu tetap tersimpan.
+menutup versi yang sedang jalan lalu memasang versi baru. Cara ini juga untuk update dari v0.1
+ke v1.0; v1.0 mulai dengan genie menyala, apa pun pengaturan di v0.1.
 
 ## 6. Uninstall
 
@@ -78,7 +79,7 @@ dinyalakan lagi kalau dulu dimatikan oleh GenieWin.
 | Genie tidak muncul sama sekali | Pastikan ikon di tray ada dan *Genie animations* tercentang. Pastikan juga *Settings › Accessibility › Visual effects › Animation effects* **menyala**. |
 | Muncul dua animasi | Matikan animasi bawaan Windows (langkah 3). |
 | Antivirus memblokir atau menghapusnya | GenieWin memakai hook standar Windows yang kadang dicurigai antivirus. Izinkan GenieWin di antivirus, atau uninstall kalau kamu tidak nyaman. |
-| Aplikasi atau game tertentu tidak beranimasi | Game, aplikasi admin, dan aplikasi 32-bit memang sengaja dilewati (lihat di bawah). |
+| Aplikasi atau game tertentu tidak beranimasi | Game dan aplikasi admin memang sengaja dilewati (lihat di bawah). Aplikasi 32-bit belum didukung. |
 | Genie mengarah ke tengah taskbar | Ikon aplikasi itu di taskbar tidak dikenali. Laporkan nama aplikasinya di [Issues](https://github.com/Shall-bot/GenieWin/issues). |
 | Tidak jalan otomatis saat Windows menyala | Klik kanan ikon tray, pastikan *Start with Windows* tercentang, dan GenieWin aktif di *Task Manager › Startup apps*. |
 
